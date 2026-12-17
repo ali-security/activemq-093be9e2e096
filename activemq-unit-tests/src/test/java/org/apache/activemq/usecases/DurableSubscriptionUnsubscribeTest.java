@@ -190,6 +190,8 @@ public class DurableSubscriptionUnsubscribeTest extends TestSupport {
             }
         }
 
+        // the RemoveSubscriptionInfo advisory is delivered asynchronously; wait for it as doJMXUnsubscribe does
+        Thread.sleep(1000);
         assertCount(0, 0);
 
         if (restart) {
