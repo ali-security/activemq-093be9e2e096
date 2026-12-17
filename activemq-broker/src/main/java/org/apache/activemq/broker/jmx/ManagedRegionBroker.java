@@ -237,7 +237,26 @@ public class ManagedRegionBroker extends RegionBroker {
 
     @Override
     public Subscription addConsumer(ConnectionContext context, ConsumerInfo info) throws Exception {
-        Subscription sub = super.addConsumer(context, info);
+        Subscription sub;
+        try {
+            sub = super.addConsumer(context, info);
+        } catch (Exception e) {
+            // the region rejected the subscription after it was registered, do not leak its MBean
+            for (Subscription registered : subscriptionMap.keySet()) {
+                if (registered.getConsumerInfo() != null
+                        && info.getConsumerId().equals(registered.getConsumerInfo().getConsumerId())) {
+                    try {
+                        ObjectName name = subscriptionMap.remove(registered);
+                        if (name != null) {
+                            unregisterSubscription(name, false);
+                        }
+                    } catch (Exception ex) {
+                        LOG.debug("Failed to unregister rejected subscription {}", registered, ex);
+                    }
+                }
+            }
+            throw e;
+        }
         SubscriptionKey subscriptionKey = new SubscriptionKey(sub.getContext().getClientId(), sub.getConsumerInfo().getSubscriptionName());
         ObjectName inactiveName = subscriptionKeys.get(subscriptionKey);
         if (inactiveName != null) {

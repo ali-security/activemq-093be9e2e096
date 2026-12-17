@@ -33,6 +33,7 @@
 package org.apache.activemq.usecases;
 
 import java.net.URI;
+import java.util.Collections;
 
 import javax.jms.Connection;
 import javax.jms.ConnectionFactory;
@@ -49,6 +50,8 @@ import org.apache.activemq.ActiveMQMessageConsumer;
 import org.apache.activemq.JmsMultipleBrokersTestSupport;
 import org.apache.activemq.broker.TransportConnector;
 import org.apache.activemq.broker.jmx.DestinationViewMBean;
+import org.apache.activemq.broker.region.policy.PolicyEntry;
+import org.apache.activemq.broker.region.policy.PolicyMap;
 import org.apache.activemq.command.ActiveMQDestination;
 import org.apache.activemq.command.ActiveMQQueue;
 import org.apache.activemq.network.NetworkConnector;
@@ -128,6 +131,14 @@ public class TwoBrokerTempQueueAdvisoryTest extends JmsMultipleBrokersTestSuppor
         // way
         if (!useDuplex) {
             brokers.get("BrokerB").broker.setAllowTempAutoCreationOnSend(true);
+            // a temp destination auto created on send is owned by the remote client connection,
+            // so the network bridge needs to be allowed to consume from it
+            PolicyEntry tempQueueEntry = new PolicyEntry();
+            tempQueueEntry.setTempQueue(true);
+            tempQueueEntry.setAllowTempDestinationStealing(true);
+            PolicyMap policyMap = new PolicyMap();
+            policyMap.setPolicyEntries(Collections.singletonList(tempQueueEntry));
+            brokers.get("BrokerB").broker.setDestinationPolicy(policyMap);
         }
 
         TransportConnector forClient = brokers.get("BrokerA").broker.addConnector("tcp://localhost:0");

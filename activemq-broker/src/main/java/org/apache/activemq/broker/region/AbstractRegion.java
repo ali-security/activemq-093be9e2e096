@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import javax.jms.IllegalStateException;
+import javax.jms.InvalidDestinationException;
 import javax.jms.JMSException;
 
 import org.apache.activemq.DestinationDoesNotExistException;
@@ -250,6 +251,16 @@ public abstract class AbstractRegion implements Region {
                     } else {
                         throw e;
                     }
+                } catch (InvalidDestinationException e) {
+                    if (dest.getActiveMQDestination().isTemporary()) {
+                        // A temporary destination rejects subscriptions from connections
+                        // other than its owner, such a subscription must not prevent the
+                        // owner from creating the destination
+                        LOG.debug("Subscription denied for {} to temporary destination {}: {}",
+                                sub, dest.getActiveMQDestination(), e.getMessage());
+                    } else {
+                        throw e;
+                    }
                 }
             }
         }
@@ -401,12 +412,28 @@ public abstract class AbstractRegion implements Region {
                 try {
                     dest.addSubscription(context, sub);
                     removeList.add(dest);
-                } catch (SecurityException e){
-                    if (sub.isWildcard()) {
+                } catch (Exception e){
+                    if (sub.isWildcard() && (e instanceof SecurityException
+                            || (e instanceof InvalidDestinationException
+                                    && dest.getActiveMQDestination().isTemporary()))) {
                         LOG.debug("Subscription denied for " + sub + " to destination " +
                             dest.getActiveMQDestination() + ": " + e.getMessage());
                     } else {
-                        // remove partial subscriptions
+                        // Clean up current dest that failed in case it was partially added
+                        // to the destination tracking, and failed after. Only remove it if
+                        // the destination actually tracks it, otherwise the consumer
+                        // statistics would be decremented for a sub that was never counted
+                        try {
+                            if (dest.getConsumers().contains(sub)) {
+                                dest.removeSubscription(context, sub, info.getLastDeliveredSequenceId());
+                            }
+                        } catch (Exception ex) {
+                            LOG.debug("Error cleaning up failed subscription {} from {}: {}",
+                                    sub, dest, ex.getMessage(), ex);
+                        }
+
+                        // remove partial subscriptions that were already added on another
+                        // destination before the failure
                         for (Destination remove : removeList) {
                             try {
                                 remove.removeSubscription(context, sub, info.getLastDeliveredSequenceId());
@@ -415,6 +442,9 @@ public abstract class AbstractRegion implements Region {
                             }
                         }
                         subscriptions.remove(info.getConsumerId());
+                        synchronized (consumerChangeMutexMap) {
+                            consumerChangeMutexMap.remove(info.getConsumerId());
+                        }
                         removeList.clear();
                         throw e;
                     }

@@ -22,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,8 @@ import javax.jms.TextMessage;
 
 import org.apache.activemq.ActiveMQConnection;
 import org.apache.activemq.broker.BrokerService;
+import org.apache.activemq.broker.region.policy.PolicyEntry;
+import org.apache.activemq.broker.region.policy.PolicyMap;
 import org.apache.activemq.command.ActiveMQDestination;
 import org.apache.activemq.network.DiscoveryNetworkConnector;
 import org.apache.activemq.network.NetworkConnector;
@@ -430,6 +433,18 @@ public class AMQ3274Test {
             brokerSvc.setBrokerId(brokerId);
             brokerSvc.setPersistent(false);
             brokerSvc.setUseJmx(false);
+
+            // The network bridge consumes the temporary destinations of remote connections
+            PolicyEntry tempQueueEntry = new PolicyEntry();
+            tempQueueEntry.setTempQueue(true);
+            tempQueueEntry.setAllowTempDestinationStealing(true);
+            PolicyEntry tempTopicEntry = new PolicyEntry();
+            tempTopicEntry.setTempTopic(true);
+            tempTopicEntry.setAllowTempDestinationStealing(true);
+            PolicyMap policyMap = new PolicyMap();
+            policyMap.setPolicyEntries(Arrays.asList(tempQueueEntry, tempTopicEntry));
+            brokerSvc.setDestinationPolicy(policyMap);
+
             tcpUrl = brokerSvc.addConnector("tcp://localhost:0").getPublishableConnectString();
         }
 
