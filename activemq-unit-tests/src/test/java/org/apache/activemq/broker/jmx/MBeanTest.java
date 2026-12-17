@@ -336,6 +336,38 @@ public class MBeanTest extends EmbeddedBrokerTestSupport {
 
     }
 
+    public void testSendTextMessageIgnoresInjectedRegionBrokerName() throws Exception {
+        ObjectName brokerName = assertRegisteredObjectName(domain + ":type=Broker,brokerName=localhost");
+        BrokerViewMBean broker = MBeanServerInvocationHandler.newProxyInstance(mbeanServer, brokerName, BrokerViewMBean.class, true);
+        broker.addQueue(getDestinationString());
+
+        ObjectName queueViewMBeanName = assertRegisteredObjectName(domain + ":type=Broker,brokerName=localhost,destinationType=Queue,destinationName=" + getDestinationString());
+        QueueViewMBean queue = MBeanServerInvocationHandler.newProxyInstance(mbeanServer, queueViewMBeanName, QueueViewMBean.class, true);
+
+        // a crafted broker name must not be able to inject vm:// transport options (e.g. brokerConfig)
+        org.apache.activemq.broker.region.RegionBroker regionBroker =
+            (org.apache.activemq.broker.region.RegionBroker) this.broker.getRegionBroker();
+        String original = regionBroker.getBrokerName();
+        regionBroker.setBrokerName("evil?brokerConfig=xbean:file:target/does-not-exist-activemq.xml");
+        String msgId;
+        try {
+            msgId = queue.sendTextMessage("message 1");
+        } finally {
+            regionBroker.setBrokerName(original);
+        }
+        assertNotNull(msgId);
+        assertNull("no broker may be created from the injected name",
+            org.apache.activemq.broker.BrokerRegistry.getInstance().lookup("evil"));
+
+        connection = connectionFactory.createConnection();
+        connection.start();
+        Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        MessageConsumer consumer = session.createConsumer(createDestination());
+        Message message = consumer.receive(5000);
+        assertNotNull(message);
+        assertEquals(msgId, message.getJMSMessageID());
+    }
+
     public void testRemoveQueue() throws Exception {
         String queueName = "TEST";
         ObjectName brokerName = assertRegisteredObjectName(domain + ":type=Broker,brokerName=localhost");
