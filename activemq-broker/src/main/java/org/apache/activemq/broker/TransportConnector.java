@@ -34,6 +34,7 @@ import org.apache.activemq.command.ConnectionControl;
 import org.apache.activemq.security.MessageAuthorizationPolicy;
 import org.apache.activemq.thread.TaskRunnerFactory;
 import org.apache.activemq.transport.Transport;
+import org.apache.activemq.transport.TransportUriValidator;
 import org.apache.activemq.transport.TransportAcceptListener;
 import org.apache.activemq.transport.TransportFactorySupport;
 import org.apache.activemq.transport.TransportServer;
@@ -41,6 +42,7 @@ import org.apache.activemq.transport.discovery.DiscoveryAgent;
 import org.apache.activemq.transport.discovery.DiscoveryAgentFactory;
 import org.apache.activemq.util.ServiceStopper;
 import org.apache.activemq.util.ServiceSupport;
+import org.apache.activemq.util.ValidatingObjectFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,6 +50,10 @@ import org.slf4j.LoggerFactory;
  * @org.apache.xbean.XBean
  */
 public class TransportConnector implements Connector, BrokerServiceAware {
+
+    static {
+        ValidatingObjectFactory.install();
+    }
 
     final Logger LOG = LoggerFactory.getLogger(TransportConnector.class);
 
@@ -327,6 +333,7 @@ public class TransportConnector implements Connector, BrokerServiceAware {
 
     protected DiscoveryAgent createDiscoveryAgent() throws IOException {
         if (discoveryUri != null) {
+            TransportUriValidator.validateDiscoveryUri(discoveryUri);
             DiscoveryAgent agent = DiscoveryAgentFactory.createDiscoveryAgent(discoveryUri);
 
             if (agent != null && agent instanceof BrokerServiceAware) {

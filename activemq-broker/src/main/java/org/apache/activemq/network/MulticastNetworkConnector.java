@@ -19,6 +19,7 @@ package org.apache.activemq.network;
 import java.net.URI;
 
 import org.apache.activemq.transport.Transport;
+import org.apache.activemq.transport.TransportUriValidator;
 import org.apache.activemq.transport.TransportFactory;
 import org.apache.activemq.util.ServiceStopper;
 
@@ -97,6 +98,7 @@ public class MulticastNetworkConnector extends NetworkConnector {
             if (remoteURI == null) {
                 throw new IllegalArgumentException("You must specify the remoteURI property");
             }
+            TransportUriValidator.validateTransportUri(remoteURI);
             remoteTransport = TransportFactory.connect(remoteURI);
         }
 

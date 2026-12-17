@@ -33,11 +33,14 @@ import org.apache.activemq.transport.MarshallingTransportFilter;
 import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.TransportFactory;
 import org.apache.activemq.transport.TransportServer;
+import org.apache.activemq.transport.TransportUriValidator;
+import org.apache.activemq.wireformat.WireFormatFactory;
 import org.apache.activemq.util.IOExceptionSupport;
 import org.apache.activemq.util.IntrospectionSupport;
 import org.apache.activemq.util.ServiceSupport;
 import org.apache.activemq.util.URISupport;
 import org.apache.activemq.util.URISupport.CompositeData;
+import org.apache.activemq.util.ValidatingObjectFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -48,6 +51,10 @@ public class VMTransportFactory extends TransportFactory {
     public static final ConcurrentMap<String, TransportConnector> CONNECTORS = new ConcurrentHashMap<String, TransportConnector>();
     public static final ConcurrentMap<String, VMTransportServer> SERVERS = new ConcurrentHashMap<String, VMTransportServer>();
     private static final Logger LOG = LoggerFactory.getLogger(VMTransportFactory.class);
+
+    static {
+        ValidatingObjectFactory.install();
+    }
 
     BrokerFactoryHandler brokerFactoryHandler;
 
@@ -287,5 +294,12 @@ public class VMTransportFactory extends TransportFactory {
             }
         }
         return result;
+    }
+
+    @Override
+    protected WireFormatFactory createWireFormatFactory(Map<String, String> options) throws IOException {
+        // the wireFormat option is a FactoryFinder key, validate it before the client lookup
+        TransportUriValidator.validateWireFormat(options.get("wireFormat"));
+        return super.createWireFormatFactory(options);
     }
 }

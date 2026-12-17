@@ -19,11 +19,13 @@ package org.apache.activemq.proxy;
 import org.apache.activemq.Service;
 import org.apache.activemq.transport.CompositeTransport;
 import org.apache.activemq.transport.Transport;
+import org.apache.activemq.transport.TransportUriValidator;
 import org.apache.activemq.transport.TransportAcceptListener;
 import org.apache.activemq.transport.TransportFactory;
 import org.apache.activemq.transport.TransportFilter;
 import org.apache.activemq.transport.TransportServer;
 import org.apache.activemq.util.ServiceStopper;
+import org.apache.activemq.util.ValidatingObjectFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,6 +41,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class ProxyConnector implements Service {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProxyConnector.class);
+
+    static {
+        ValidatingObjectFactory.install();
+    }
+
     private TransportServer server;
     private URI bind;
     private URI remote;
@@ -143,10 +150,15 @@ public class ProxyConnector implements Service {
         if (bind == null) {
             throw new IllegalArgumentException("You must specify either a server or the bind property");
         }
+        TransportUriValidator.validateTransportUri(bind);
         return TransportFactory.bind(bind);
     }
 
     private Transport createRemoteTransport(final Transport local) throws Exception {
+        TransportUriValidator.validateTransportUri(remote);
+        if (localUri != null && proxyToLocalBroker) {
+            TransportUriValidator.validateTransportUri(localUri);
+        }
         Transport transport = TransportFactory.compositeConnect(remote);
         CompositeTransport ct = transport.narrow(CompositeTransport.class);
         if (ct != null && localUri != null && proxyToLocalBroker) {

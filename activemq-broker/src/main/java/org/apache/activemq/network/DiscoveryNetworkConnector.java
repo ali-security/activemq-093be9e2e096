@@ -30,6 +30,7 @@ import org.apache.activemq.broker.BrokerService;
 import org.apache.activemq.broker.SslContext;
 import org.apache.activemq.command.DiscoveryEvent;
 import org.apache.activemq.transport.Transport;
+import org.apache.activemq.transport.TransportUriValidator;
 import org.apache.activemq.transport.TransportFactory;
 import org.apache.activemq.transport.discovery.DiscoveryAgent;
 import org.apache.activemq.transport.discovery.DiscoveryAgentFactory;
@@ -63,6 +64,7 @@ public class DiscoveryNetworkConnector extends NetworkConnector implements Disco
     }
 
     public void setUri(URI discoveryURI) throws IOException {
+        TransportUriValidator.validateDiscoveryUri(discoveryURI);
         this.discoveryUri = discoveryURI;
         setDiscoveryAgent(DiscoveryAgentFactory.createDiscoveryAgent(discoveryURI));
         try {
@@ -125,6 +127,8 @@ public class DiscoveryNetworkConnector extends NetworkConnector implements Disco
                 // Allows the transport to access the broker's ssl configuration.
                 SslContext.setCurrentSslContext(getBrokerService().getSslContext());
                 try {
+                    // discovered URIs can come from the network, validate them like configured ones
+                    TransportUriValidator.validateTransportUri(connectUri);
                     remoteTransport = TransportFactory.connect(connectUri);
                 } catch (Exception e) {
                     LOG.warn("Could not connect to remote URI: {}: {}", connectUri, e.getMessage());

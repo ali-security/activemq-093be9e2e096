@@ -37,6 +37,7 @@ import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.discovery.DiscoveryAgent;
 import org.apache.activemq.util.FactoryFinder;
 import org.apache.activemq.util.FactoryFinder.ObjectFactory;
+import org.apache.activemq.util.ValidatingObjectFactory;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleActivator;
 import org.osgi.framework.BundleContext;
@@ -56,6 +57,11 @@ import org.slf4j.LoggerFactory;
 public class Activator implements BundleActivator, SynchronousBundleListener, ObjectFactory {
 
     private static final Logger LOG = LoggerFactory.getLogger(Activator.class);
+
+    static {
+        // validate the FactoryFinder keys of the whole JVM, also before the activator is started
+        ValidatingObjectFactory.install();
+    }
 
     private final ConcurrentMap<String, Class<?>> serviceCache = new ConcurrentHashMap<String, Class<?>>();
     private final ConcurrentMap<Long, BundleWrapper> bundleWrappers = new ConcurrentHashMap<Long, BundleWrapper>();
@@ -172,6 +178,9 @@ public class Activator implements BundleActivator, SynchronousBundleListener, Ob
 
     @Override
     public Object create(String path) throws IllegalAccessException, InstantiationException, IOException, ClassNotFoundException {
+        // The FactoryFinder appends the requested key to its service directory, so
+        // never resolve a path that walks out of that directory
+        String requiredType = ValidatingObjectFactory.validatePath(path);
         Class<?> clazz = serviceCache.get(path);
         if (clazz == null) {
             StringBuffer warnings = new StringBuffer();
@@ -197,6 +206,10 @@ public class Activator implements BundleActivator, SynchronousBundleListener, Ob
                     warnings.append("("+(wrrningCounter++)+") Bundle "+wrapper+" could not load "+className+": "+e);
                     continue;
                 }
+
+                // no reason to cache if invalid so validate before caching
+                // the class inside of serviceCache
+                ValidatingObjectFactory.validateClass(clazz, requiredType);
 
                 // Yay.. the class was found.  Now cache it.
                 serviceCache.put(path, clazz);

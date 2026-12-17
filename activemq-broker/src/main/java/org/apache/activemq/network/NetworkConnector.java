@@ -40,6 +40,7 @@ import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.TransportFactory;
 import org.apache.activemq.util.ServiceStopper;
 import org.apache.activemq.util.ServiceSupport;
+import org.apache.activemq.util.ValidatingObjectFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +50,10 @@ import org.slf4j.LoggerFactory;
 public abstract class NetworkConnector extends NetworkBridgeConfiguration implements Service {
 
     private static final Logger LOG = LoggerFactory.getLogger(NetworkConnector.class);
+
+    static {
+        ValidatingObjectFactory.install();
+    }
     protected URI localURI;
     protected ConnectionFilter connectionFilter;
     protected ConcurrentMap<URI, NetworkBridge> bridges = new ConcurrentHashMap<URI, NetworkBridge>();
