@@ -98,10 +98,13 @@ import org.apache.activemq.transport.ResponseCorrelator;
 import org.apache.activemq.transport.TransmitCallback;
 import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.TransportDisposedIOException;
+import org.apache.activemq.transport.WireFormatNegotiator;
 import org.apache.activemq.util.IntrospectionSupport;
 import org.apache.activemq.util.MarshallingSupport;
 import org.apache.activemq.util.NetworkBridgeUtils;
 import org.apache.activemq.util.SubscriptionKey;
+import org.apache.activemq.util.MarshallingValidationSupport;
+import org.apache.activemq.util.MarshallingValidationSupport.MessageFormatIOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -157,6 +160,8 @@ public class TransportConnection implements Connection, Task, CommandVisitor {
     private TransportConnectionStateRegister connectionStateRegister = new SingleTransportConnectionStateRegister();
     private final ReentrantReadWriteLock serviceLock = new ReentrantReadWriteLock();
     private String duplexNetworkConnectorId;
+    private volatile Boolean validateDispatchedMessages;
+    private final boolean validateInboundMessages = MarshallingValidationSupport.isInboundValidationEnabled();
 
     /**
      * @param taskRunnerFactory - can be null if you want direct dispatch to the transport
@@ -566,6 +571,11 @@ public class TransportConnection implements Connection, Task, CommandVisitor {
 
     @Override
     public Response processMessage(Message messageSend) throws Exception {
+        if (validateInboundMessages) {
+            // Reject a message whose marshalled properties or body declare sizes greater than the data
+            // or nest maps and lists too deeply, before any broker filter or region unmarshals it
+            MarshallingValidationSupport.validateInboundMessage(messageSend);
+        }
         ProducerId producerId = messageSend.getProducerId();
         ProducerBrokerExchange producerExchange = getProducerBrokerExchange(producerId);
         if (producerExchange.canDispatch(messageSend)) {
@@ -968,6 +978,11 @@ public class TransportConnection implements Connection, Task, CommandVisitor {
                     } catch (RuntimeException convertToIO) {
                         throw new IOException(convertToIO);
                     }
+                    if (messageDispatch.getMessage() != null && isValidateDispatchedMessages()) {
+                        // The message is unmarshalled inside the broker for this connection, so validate
+                        // the declared sizes and nesting first; a failure is handled with a poison ack below
+                        MarshallingValidationSupport.validateMessage(messageDispatch.getMessage());
+                    }
                 }
                 dispatch(command);
             }
@@ -977,6 +992,18 @@ public class TransportConnection implements Connection, Task, CommandVisitor {
                 broker.postProcessDispatch(messageDispatch);
                 if (sub != null) {
                     sub.onFailure();
+                }
+                // Check if this is a type of message format error which indicates the
+                // message was corrupt and there was some problem unmarshaling. For these
+                // errors we can handle by acking with a poison ack (which will send to the DLQ
+                // if durable/queue sub) and remove them from the consumer so the consumer can
+                // continue. We do not want to throw the exception as that would close the connection.
+                MessageFormatIOException marshallingError = MarshallingValidationSupport.createMessageFormatException(e);
+                if (marshallingError != null) {
+                    handleMessageFormatError(marshallingError, messageDispatch);
+                    // must set to null so when we return the finally block is skipped
+                    messageDispatch = null;
+                    return;
                 }
                 messageDispatch = null;
                 throw e;
@@ -993,6 +1020,46 @@ public class TransportConnection implements Connection, Task, CommandVisitor {
                     sub.onSuccess();
                 }
             }
+        }
+    }
+
+    // Only OpenWire connections, which negotiate a wire format, hand the still marshalled message
+    // to a remote client. Other protocols (STOMP, MQTT, AMQP, ...) convert the message and VM
+    // connections consume it inside the broker, both unmarshalling the properties and body here.
+    private boolean isValidateDispatchedMessages() {
+        Boolean validate = validateDispatchedMessages;
+        if (validate == null) {
+            validate = transport.narrow(WireFormatNegotiator.class) == null;
+            validateDispatchedMessages = validate;
+        }
+        return validate;
+    }
+
+    private void handleMessageFormatError(MessageFormatIOException e, MessageDispatch messageDispatch) {
+        if (TRANSPORTLOG.isDebugEnabled()) {
+            TRANSPORTLOG.debug("{} had an unexpected Message format error: {}", this, e.getMessage(), e);
+        } else if (TRANSPORTLOG.isWarnEnabled()) {
+            TRANSPORTLOG.warn("{} had an unexpected Message format  error: {}", this, e.getMessage());
+        }
+
+        ConsumerBrokerExchange consumerExchange = getConsumerBrokerExchange(messageDispatch.getConsumerId());
+        try {
+            // acknowledge with the consumer exchange for this dispatch
+            // This should exist because this error happened during dispatch, but if for some
+            // reason it is null it should get handled when delivery is attempted again
+            if (consumerExchange != null) {
+                MessageAck ack = new MessageAck();
+                // Acking with a poison ack will send to the DLQ
+                ack.setAckType(MessageAck.POSION_ACK_TYPE);
+                ack.setPoisonCause(e);
+                ack.setConsumerId(messageDispatch.getConsumerId());
+                ack.setDestination(messageDispatch.getDestination());
+                ack.setMessageID(messageDispatch.getMessage().getMessageId());
+                broker.acknowledge(consumerExchange, ack);
+            }
+        } catch (Exception ex) {
+            TRANSPORTLOG.warn("{} could not acknowledge and send message to the DLQ after"
+                    + " MessageFormatIOException: {}", this, e.getMessage());
         }
     }
 

@@ -44,6 +44,7 @@ import org.apache.activemq.state.ProducerState;
 import org.apache.activemq.usage.SystemUsage;
 import org.apache.activemq.util.IdGenerator;
 import org.apache.activemq.util.LongSequenceGenerator;
+import org.apache.activemq.util.MarshallingValidationSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 /**
@@ -144,6 +145,8 @@ public class StatisticsBroker extends BrokerFilter {
                 sendSubStats(producerExchange.getConnectionContext(), getBrokerView().getTopicSubscribers(), replyTo);
             } else if (brokerStats) {
 
+                // validate the declared sizes before the properties are unmarshalled
+                MarshallingValidationSupport.validateInboundProperties(messageSend);
                 if (messageSend.getProperties().containsKey(STATS_BROKER_RESET_HEADER)) {
                     getBrokerView().resetStatistics();
                 }

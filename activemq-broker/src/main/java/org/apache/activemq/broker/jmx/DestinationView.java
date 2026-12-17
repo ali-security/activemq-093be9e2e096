@@ -55,6 +55,7 @@ import org.apache.activemq.filter.BooleanExpression;
 import org.apache.activemq.filter.NonCachedMessageEvaluationContext;
 import org.apache.activemq.selector.SelectorParser;
 import org.apache.activemq.store.MessageStore;
+import org.apache.activemq.util.MarshallingValidationSupport;
 import org.apache.activemq.util.URISupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -225,6 +226,7 @@ public class DestinationView implements DestinationViewMBean {
                     c.add(OpenTypeSupport.convert(messages[i]));
                 } else {
                     ctx.setMessageReference(messages[i]);
+                    MarshallingValidationSupport.validateSelectorInput(ctx);
                     if (selectorExpression.matches(ctx)) {
                         c.add(OpenTypeSupport.convert(messages[i]));
                     }
@@ -265,10 +267,13 @@ public class DestinationView implements DestinationViewMBean {
             try {
                 Message message = messages[i];
                 message.setReadOnlyBody(true);
+                // the caller reads the returned messages, so only return those that can be safely unmarshalled
+                MarshallingValidationSupport.validateMessage(message);
                 if (selectorExpression == null) {
                     answer.add(message);
                 } else {
                     ctx.setMessageReference(message);
+                    MarshallingValidationSupport.validateSelectorInput(ctx);
                     if (selectorExpression.matches(ctx)) {
                         answer.add(message);
                     }
@@ -308,6 +313,7 @@ public class DestinationView implements DestinationViewMBean {
                     rc.put(new CompositeDataSupport(ct, factory.getFields(messages[i])));
                 } else {
                     ctx.setMessageReference(messages[i]);
+                    MarshallingValidationSupport.validateSelectorInput(ctx);
                     if (selectorExpression.matches(ctx)) {
                         rc.put(new CompositeDataSupport(ct, factory.getFields(messages[i])));
                     }
