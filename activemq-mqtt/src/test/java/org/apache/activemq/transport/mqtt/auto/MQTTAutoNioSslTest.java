@@ -17,6 +17,7 @@
 package org.apache.activemq.transport.mqtt.auto;
 
 import org.apache.activemq.transport.mqtt.MQTTTest;
+import org.junit.Test;
 
 /**
  * Run the basic tests with the NIO Transport.
@@ -31,5 +32,28 @@ public class MQTTAutoNioSslTest extends MQTTTest {
     @Override
     public boolean isUseSSL() {
         return true;
+    }
+
+    @Override
+    public String getProtocolConfig() {
+        String config = super.getProtocolConfig();
+        if (getTestName() != null && getTestName().endsWith("Tlsv13")) {
+            // The build JVM limits the default server TLS protocols to TLSv1.2
+            // (jdk.tls.server.protocols), which also leaves the TLSv1.3 cipher
+            // suites disabled, so enable TLSv1.3 explicitly on the connector
+            String tlsv13 = "transport.enabledProtocols=TLSv1.3&transport.enabledCipherSuites=TLS_AES_128_GCM_SHA256";
+            config = config != null && !config.isEmpty() ? config + "&" + tlsv13 : tlsv13;
+        }
+        return config;
+    }
+
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv12() throws Exception {
+        testHandshakeRenegotiation("TLSv1.2");
+    }
+
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv13() throws Exception {
+        testHandshakeRenegotiation("TLSv1.3");
     }
 }

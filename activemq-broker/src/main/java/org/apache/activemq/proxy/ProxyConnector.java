@@ -22,6 +22,7 @@ import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.TransportUriValidator;
 import org.apache.activemq.transport.TransportAcceptListener;
 import org.apache.activemq.transport.TransportFactory;
+import org.apache.activemq.transport.TransportFactorySupport;
 import org.apache.activemq.transport.TransportFilter;
 import org.apache.activemq.transport.TransportServer;
 import org.apache.activemq.util.ServiceStopper;
@@ -151,7 +152,7 @@ public class ProxyConnector implements Service {
             throw new IllegalArgumentException("You must specify either a server or the bind property");
         }
         TransportUriValidator.validateTransportUri(bind);
-        return TransportFactory.bind(bind);
+        return TransportFactorySupport.findTransportFactory(bind).doBind(bind);
     }
 
     private Transport createRemoteTransport(final Transport local) throws Exception {

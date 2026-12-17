@@ -22,12 +22,16 @@ import java.io.IOException;
 import java.net.Socket;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Vector;
 
 import javax.jms.JMSException;
 import javax.management.MalformedObjectNameException;
 import javax.management.ObjectName;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocketFactory;
+import javax.net.ssl.SSLSocket;
 
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.broker.BrokerPlugin;
@@ -56,6 +60,9 @@ public class StompTestSupport {
 
     protected static final Logger LOG = LoggerFactory.getLogger(StompTestSupport.class);
 
+    protected static final String TLSV13 = "TLSv1.3";
+    protected static final String TLSV13_CIPHER_SUITE = "TLS_AES_128_GCM_SHA256";
+
     protected BrokerService brokerService;
     protected int openwirePort;
     protected int port;
@@ -70,6 +77,7 @@ public class StompTestSupport {
     protected StompConnection stompConnection;
     protected ActiveMQConnectionFactory cf;
     protected Vector<Throwable> exceptions = new Vector<Throwable>();
+    protected String transportConnectorName = null;
 
     @Rule public TestName name = new TestName();
 
@@ -118,6 +126,69 @@ public class StompTestSupport {
         LOG.info("========== finished " + getName() + " ==========");
     }
 
+    protected Socket createSslSocket(String host, int port, String protocol) throws IOException {
+        try {
+            final SSLContext context;
+            if (protocol != null) {
+                File keyStore = new File(basedir(), "src/test/resources/server.keystore");
+                File trustStore = new File(basedir(), "src/test/resources/client.keystore");
+
+                final ResourceLoadingSslContext sslContext = new ResourceLoadingSslContext();
+                sslContext.setKeyStore(keyStore.getCanonicalPath());
+                sslContext.setKeyStorePassword("password");
+                sslContext.setTrustStore(trustStore.getCanonicalPath());
+                sslContext.setTrustStorePassword("password");
+                sslContext.setProtocol(protocol);
+                sslContext.afterPropertiesSet();
+                context = sslContext.getSSLContext();
+            } else {
+                context = SSLContext.getDefault();
+            }
+            SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket(host, port);
+            if (protocol != null) {
+                // The build JVM may limit the default TLS protocols (jdk.tls.client.protocols),
+                // which also leaves the TLSv1.3 cipher suites disabled by default, so enable
+                // the requested protocol explicitly
+                socket.setEnabledProtocols(new String[] {protocol});
+                if (TLSV13.equals(protocol)) {
+                    List<String> suites = new ArrayList<String>(Arrays.asList(socket.getEnabledCipherSuites()));
+                    if (!suites.contains(TLSV13_CIPHER_SUITE)) {
+                        suites.add(0, TLSV13_CIPHER_SUITE);
+                        socket.setEnabledCipherSuites(suites.toArray(new String[suites.size()]));
+                    }
+                }
+            }
+            return socket;
+        } catch (Exception e) {
+            throw new IOException(e);
+        }
+    }
+
+    /**
+     * @return true when the running test is one of the TLSv1.3 tests
+     */
+    protected boolean isTlsv13Test() {
+        return getName() != null && getName().endsWith("Tlsv13");
+    }
+
+    /**
+     * The build JVM may limit the default server TLS protocols to TLSv1.2
+     * (jdk.tls.server.protocols), which also leaves the TLSv1.3 cipher suites
+     * disabled, so the TLSv1.3 tests enable TLSv1.3 and a TLSv1.3 cipher suite
+     * on the connector next to the defaults used by the connection opened in setUp.
+     *
+     * @return the connector options enabling TLSv1.3
+     */
+    protected String getTlsv13ConnectorOptions() {
+        StringBuilder suites = new StringBuilder(TLSV13_CIPHER_SUITE);
+        for (String suite : ((SSLServerSocketFactory) SSLServerSocketFactory.getDefault()).getDefaultCipherSuites()) {
+            if (!TLSV13_CIPHER_SUITE.equals(suite)) {
+                suites.append(',').append(suite);
+            }
+        }
+        return "transport.enabledProtocols=TLSv1.2," + TLSV13 + "&transport.enabledCipherSuites=" + suites;
+    }
+
     public void startBroker() throws Exception {
         createBroker(true);
 
@@ -148,7 +219,7 @@ public class StompTestSupport {
 
         ArrayList<BrokerPlugin> plugins = new ArrayList<BrokerPlugin>();
 
-        addTranportConnectors();
+        transportConnectorName = addTranportConnectors();
         addOpenWireConnector();
 
         BrokerPlugin authenticationPlugin = configureAuthentication();
@@ -288,7 +359,7 @@ public class StompTestSupport {
         cf = new ActiveMQConnectionFactory(jmsUri);
     }
 
-    protected void addTranportConnectors() throws Exception {
+    protected String addTranportConnectors() throws Exception {
         TransportConnector connector = null;
 
         if (isUseTcpConnector()) {
@@ -339,6 +410,8 @@ public class StompTestSupport {
             autoNioSslPort = connector.getConnectUri().getPort();
             LOG.debug("Using auto+nio+ssl port " + autoNioSslPort);
         }
+
+        return connector.getName();
     }
 
     protected boolean isPersistent() {

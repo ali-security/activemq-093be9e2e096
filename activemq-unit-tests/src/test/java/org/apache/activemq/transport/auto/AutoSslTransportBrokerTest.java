@@ -31,12 +31,15 @@ public class AutoSslTransportBrokerTest extends TransportBrokerTestSupport {
 
     @Override
     protected String getBindLocation() {
-        return "auto+ssl://localhost:0?transport.soWriteTimeout=20000";
+        return "auto+ssl://localhost:0?transport.soWriteTimeout=20000" + getConnectorSslOptions();
     }
 
     @Override
     protected URI getBindURI() throws URISyntaxException {
-        return new URI("auto+ssl://localhost:0?soWriteTimeout=20000");
+        String uri = "auto+ssl://localhost:0?soWriteTimeout=20000";
+        uri = enabledProtocols != null ? uri + "&socket.enabledProtocols=" + enabledProtocols : uri;
+        uri = enabledCipherSuites != null ? uri + "&socket.enabledCipherSuites=" + enabledCipherSuites : uri;
+        return new URI(uri);
     }
 
     @Override
@@ -51,6 +54,14 @@ public class AutoSslTransportBrokerTest extends TransportBrokerTestSupport {
 
         maxWait = 10000;
         super.setUp();
+    }
+
+    public void testSslHandshakeRenegotiationTlsv12() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.2");
+    }
+
+    public void testSslHandshakeRenegotiationTlsv13() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.3");
     }
 
     public static Test suite() {

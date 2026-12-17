@@ -40,6 +40,7 @@ import org.apache.activemq.transport.TransportFactorySupport;
 import org.apache.activemq.transport.TransportServer;
 import org.apache.activemq.transport.discovery.DiscoveryAgent;
 import org.apache.activemq.transport.discovery.DiscoveryAgentFactory;
+import org.apache.activemq.transport.nio.HandshakeUpdatingSSLContext;
 import org.apache.activemq.util.ServiceStopper;
 import org.apache.activemq.util.ServiceSupport;
 import org.apache.activemq.util.ValidatingObjectFactory;
@@ -215,6 +216,7 @@ public class TransportConnector implements Connector, BrokerServiceAware {
             @Override
             public void onAccept(final Transport transport) {
                 try {
+                    HandshakeUpdatingSSLContext.install(transport);
                     brokerService.getTaskRunnerFactory().execute(new Runnable() {
                         @Override
                         public void run() {

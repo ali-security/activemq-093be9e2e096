@@ -19,13 +19,11 @@ package org.apache.activemq.transport.stomp;
 import java.io.IOException;
 import java.net.Socket;
 
-import javax.net.SocketFactory;
-import javax.net.ssl.SSLSocketFactory;
-
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.broker.BrokerPlugin;
 import org.apache.activemq.broker.TransportConnector;
 import org.apache.activemq.security.JaasCertificateAuthenticationPlugin;
+import org.junit.Test;
 
 public class StompSslAuthTest extends StompTest {
 
@@ -48,8 +46,7 @@ public class StompSslAuthTest extends StompTest {
 
     @Override
     protected Socket createSocket() throws IOException {
-        SocketFactory factory = SSLSocketFactory.getDefault();
-        return factory.createSocket("127.0.0.1", this.sslPort);
+        return createSslSocket("127.0.0.1", this.sslPort, this.clientSslProtocol);
     }
 
     @Override
@@ -60,7 +57,8 @@ public class StompSslAuthTest extends StompTest {
 
     @Override
     protected String getAdditionalConfig() {
-        return "?needClientAuth=true&transport.verifyHostName=false";
+        String config = "?needClientAuth=true&transport.verifyHostName=false";
+        return isTlsv13Test() ? config + "&" + getTlsv13ConnectorOptions() : config;
     }
 
     // NOOP - These operations handled by jaas cert login module
@@ -94,5 +92,17 @@ public class StompSslAuthTest extends StompTest {
 
     @Override
     public void testClientSetMessageIdIsIgnored() throws Exception {
+    }
+
+    @Override
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv12() throws Exception {
+        super.testHandshakeRenegotiationTlsv12();
+    }
+
+    @Override
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv13() throws Exception {
+        super.testHandshakeRenegotiationTlsv13();
     }
 }

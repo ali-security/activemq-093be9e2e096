@@ -18,6 +18,10 @@ package org.apache.activemq.transport.amqp;
 
 import java.net.URI;
 
+import javax.jms.Connection;
+import javax.jms.JMSException;
+
+import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +37,22 @@ public class JMSClientNioPlusSslTest extends JMSClientSslTest {
     }
 
     @Override
+    protected Connection createConnection(String clientId, boolean syncPublish) throws JMSException {
+        Connection connection = JMSClientContext.INSTANCE.createConnection(getBrokerURI(), "admin", "password", clientId, syncPublish,
+                enabledProtocols);
+        connection.start();
+        return connection;
+    }
+
+    @Override
+    protected String getAdditionalConfig() {
+        if (getTestName() != null && getTestName().endsWith("Tlsv13")) {
+            return "&transport.enabledProtocols=TLSv1.3&transport.enabledCipherSuites=TLS_AES_128_GCM_SHA256";
+        }
+        return super.getAdditionalConfig();
+    }
+
+    @Override
     protected boolean isUseTcpConnector() {
         return false;
     }
@@ -45,5 +65,15 @@ public class JMSClientNioPlusSslTest extends JMSClientSslTest {
     @Override
     protected String getTargetConnectorName() {
         return "amqp+nio+ssl";
+    }
+
+    @Test(timeout=30000)
+    public void testSslHandshakeRenegotiationTlsv12() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.2");
+    }
+
+    @Test(timeout=30000)
+    public void testSslHandshakeRenegotiationTlsv13() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.3");
     }
 }

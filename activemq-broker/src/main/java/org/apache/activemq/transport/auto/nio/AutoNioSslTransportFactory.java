@@ -36,6 +36,8 @@ import org.apache.activemq.transport.Transport;
 import org.apache.activemq.transport.TransportServer;
 import org.apache.activemq.transport.auto.AutoTcpTransportServer;
 import org.apache.activemq.transport.auto.AutoTransportUtils;
+import org.apache.activemq.transport.nio.BrokerNIOSSLTransport;
+import org.apache.activemq.transport.nio.HandshakeUpdatingSSLEngine;
 import org.apache.activemq.transport.nio.NIOSSLTransport;
 import org.apache.activemq.transport.nio.NIOSSLTransportFactory;
 import org.apache.activemq.transport.tcp.TcpTransport.InitBuffer;
@@ -67,8 +69,23 @@ public class AutoNioSslTransportFactory extends NIOSSLTransportFactory implement
             @Override
             protected Transport createTransport(Socket socket, WireFormat format, SSLEngine engine, InitBuffer initBuffer,
                      ByteBuffer inputBuffer, TcpTransportFactory detectedFactory) throws IOException {
-                NIOSSLTransport nioSslTransport = (NIOSSLTransport) detectedFactory.createTransport(
-                        format, socket, engine, initBuffer, inputBuffer);
+                NIOSSLTransport nioSslTransport;
+                if (detectedFactory.getClass() == NIOSSLTransportFactory.class) {
+                    // OpenWire: use the broker transport that processes the handshake
+                    // updates (renegotiation / KeyUpdate) clients request, see CVE-2026-39304
+                    nioSslTransport = new BrokerNIOSSLTransport(format, socket, engine, initBuffer, inputBuffer);
+                } else {
+                    // STOMP, MQTT and AMQP: their transports read through the client
+                    // NIOSSLTransport, so hand them an engine that processes the handshake
+                    // updates (renegotiation / KeyUpdate) clients request, see CVE-2026-39304
+                    HandshakeUpdatingSSLEngine updatingEngine =
+                            engine != null ? new HandshakeUpdatingSSLEngine(engine) : null;
+                    nioSslTransport = (NIOSSLTransport) detectedFactory.createTransport(
+                            format, socket, updatingEngine, initBuffer, inputBuffer);
+                    if (updatingEngine != null) {
+                        updatingEngine.setTransport(nioSslTransport);
+                    }
+                }
 
                 if (format.getClass().toString().contains("MQTT")) {
                     if (!allowLinkStealingSet) {

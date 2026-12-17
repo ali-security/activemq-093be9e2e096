@@ -19,10 +19,8 @@ package org.apache.activemq.transport.stomp.auto;
 import java.io.IOException;
 import java.net.Socket;
 
-import javax.net.SocketFactory;
-import javax.net.ssl.SSLSocketFactory;
-
 import org.apache.activemq.transport.stomp.StompTest;
+import org.junit.Test;
 
 public class StompAutoSslTest extends StompTest {
 
@@ -38,7 +36,23 @@ public class StompAutoSslTest extends StompTest {
 
     @Override
     protected Socket createSocket() throws IOException {
-        SocketFactory factory = SSLSocketFactory.getDefault();
-        return factory.createSocket("127.0.0.1", this.autoSslPort);
+        return createSslSocket("127.0.0.1", this.autoSslPort, this.clientSslProtocol);
+    }
+
+    @Override
+    protected String getAdditionalConfig() {
+        return isTlsv13Test() ? "?" + getTlsv13ConnectorOptions() : super.getAdditionalConfig();
+    }
+
+    @Override
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv12() throws Exception {
+        super.testHandshakeRenegotiationTlsv12();
+    }
+
+    @Override
+    @Test(timeout = 60000)
+    public void testHandshakeRenegotiationTlsv13() throws Exception {
+        super.testHandshakeRenegotiationTlsv13();
     }
 }

@@ -18,7 +18,12 @@ package org.apache.activemq.transport.amqp.auto;
 
 import java.net.URI;
 
+import javax.jms.Connection;
+import javax.jms.JMSException;
+
+import org.apache.activemq.transport.amqp.JMSClientContext;
 import org.apache.activemq.transport.amqp.JMSClientSslTest;
+import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,6 +36,25 @@ public class JMSClientAutoNioPlusSslTest extends JMSClientSslTest {
     @Override
     protected URI getBrokerURI() {
         return autoNioPlusSslURI;
+    }
+
+    @Override
+    protected Connection createConnection(String clientId, boolean syncPublish) throws JMSException {
+        Connection connection = JMSClientContext.INSTANCE.createConnection(getBrokerURI(), "admin", "password", clientId, syncPublish,
+                enabledProtocols);
+        connection.start();
+        return connection;
+    }
+
+    @Override
+    protected String getAdditionalConfig() {
+        if (getTestName() != null && getTestName().endsWith("Tlsv13")) {
+            // The build JVM limits the default server TLS protocols to TLSv1.2
+            // (jdk.tls.server.protocols), which also leaves the TLSv1.3 cipher
+            // suites disabled, so enable TLSv1.3 explicitly on the connector
+            return "?transport.enabledProtocols=TLSv1.3&transport.enabledCipherSuites=TLS_AES_128_GCM_SHA256";
+        }
+        return super.getAdditionalConfig();
     }
 
     @Override
@@ -47,4 +71,15 @@ public class JMSClientAutoNioPlusSslTest extends JMSClientSslTest {
     protected String getTargetConnectorName() {
         return "auto+nio+ssl";
     }
+
+    @Test(timeout=30000)
+    public void testSslHandshakeRenegotiationTlsv12() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.2");
+    }
+
+    @Test(timeout=30000)
+    public void testSslHandshakeRenegotiationTlsv13() throws Exception {
+        testSslHandshakeRenegotiation("TLSv1.3");
+    }
+
 }
